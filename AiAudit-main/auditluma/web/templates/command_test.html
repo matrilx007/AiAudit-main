@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AuditLuma 命令执行测试</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+        }
+
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .form-section {
+            background-color: #f9f9f9;
+            padding: 20px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+
+        input[type="text"],
+        input[type="number"],
+        select {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-right: 10px;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        button:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+        }
+
+        .status-section {
+            margin-top: 20px;
+        }
+
+        .task-info {
+            background-color: #e9ecef;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+
+        .log-container {
+            background-color: #2d3748;
+            color: #e2e8f0;
+            padding: 15px;
+            border-radius: 4px;
+            height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+
+        .log-line {
+            margin-bottom: 2px;
+            padding: 2px 0;
+        }
+
+        .log-level-info { color: #63b3ed; }
+        .log-level-warning { color: #fbb035; }
+        .log-level-error { color: #f56565; }
+        .log-level-success { color: #68d391; }
+        .log-level-debug { color: #a0aec0; }
+
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background-color: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background-color: #007bff;
+            transition: width 0.3s ease;
+        }
+
+        .task-status {
+            padding: 5px 10px;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .status-pending { background-color: #ffc107; color: #212529; }
+        .status-running { background-color: #007bff; color: white; }
+        .status-completed { background-color: #28a745; color: white; }
+        .status-failed { background-color: #dc3545; color: white; }
+        .status-cancelled { background-color: #6c757d; color: white; }
+
+        .two-column {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+
+        @media (max-width: 768px) {
+            .two-column {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 AuditLuma 命令执行测试</h1>
+
+        <!-- 任务配置表单 -->
+        <div class="form-section">
+            <h3>任务配置</h3>
+            <form id="taskForm">
+                <div class="two-column">
+                    <div class="form-group">
+                        <label for="directory">目标目录：</label>
+                        <input type="text" id="directory" name="directory" value="./auditluma" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="output">输出目录：</label>
+                        <input type="text" id="output" name="output" value="./reports">
+                    </div>
+                </div>
+
+                <div class="two-column">
+                    <div class="form-group">
+                        <label for="workers">工作线程数：</label>
+                        <input type="number" id="workers" name="workers" value="4" min="1" max="16">
+                    </div>
+                    <div class="form-group">
+                        <label for="architecture">架构模式：</label>
+                        <select id="architecture" name="architecture">
+                            <option value="auto">自动选择</option>
+                            <option value="traditional">传统架构</option>
+                            <option value="hierarchical">层级架构</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="two-column">
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="skip_deps" name="skip_deps"> 跳过依赖分析
+                        </label>
+                        <label>
+                            <input type="checkbox" id="skip_remediation" name="skip_remediation"> 跳过修复建议
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="skip_cross_file" name="skip_cross_file"> 跳过跨文件分析
+                        </label>
+                        <label>
+                            <input type="checkbox" id="enhanced_analysis" name="enhanced_analysis"> 启用增强分析
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <button type="submit" id="startBtn">🚀 开始代码审计</button>
+                    <button type="button" id="cancelBtn" disabled>⏹️ 取消任务</button>
+                    <button type="button" id="refreshBtn">🔄 刷新状态</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- 任务状态显示 -->
+        <div class="status-section" id="statusSection" style="display: none;">
+            <h3>任务状态</h3>
+            <div class="task-info" id="taskInfo">
+                <div id="taskId"></div>
+                <div id="taskStatus"></div>
+                <div id="taskMessage"></div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+                </div>
+                <div id="progressText">0%</div>
+            </div>
+        </div>
+
+        <!-- 实时日志显示 -->
+        <div class="status-section">
+            <h3>实时日志</h3>
+            <div class="log-container" id="logContainer">
+                <div class="log-line">等待任务开始...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 全局变量
+        let currentTaskId = null;
+        let socket = null;
+        let logUpdateInterval = null;
+
+        // DOM 元素
+        const taskForm = document.getElementById('taskForm');
+        const startBtn = document.getElementById('startBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+        const refreshBtn = document.getElementById('refreshBtn');
+        const statusSection = document.getElementById('statusSection');
+        const taskInfo = document.getElementById('taskInfo');
+        const logContainer = document.getElementById('logContainer');
+
+        // 初始化WebSocket连接
+        function initializeWebSocket() {
+            socket = io('http://localhost:5000');
+
+            socket.on('connect', function() {
+                addLog('WebSocket连接已建立', 'success');
+            });
+
+            socket.on('disconnect', function() {
+                addLog('WebSocket连接已断开', 'warning');
+            });
+
+            socket.on('task_log', function(data) {
+                if (data.task_id === currentTaskId) {
+                    addLog(data.log, data.level || 'info');
+                }
+            });
+        }
+
+        // 添加日志到界面
+        function addLog(message, level = 'info') {
+            const logLine = document.createElement('div');
+            logLine.className = `log-line log-level-${level}`;
+            logLine.textContent = message;
+            logContainer.appendChild(logLine);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        // 清空日志
+        function clearLogs() {
+            logContainer.innerHTML = '<div class="log-line">等待任务开始...</div>';
+        }
+
+        // 提交任务表单
+        taskForm.addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const formData = new FormData(taskForm);
+            const taskData = {
+                directory: formData.get('directory'),
+                output: formData.get('output'),
+                workers: parseInt(formData.get('workers')),
+                architecture: formData.get('architecture'),
+                skip_deps: formData.has('skip_deps'),
+                skip_remediation: formData.has('skip_remediation'),
+                skip_cross_file: formData.has('skip_cross_file'),
+                enhanced_analysis: formData.has('enhanced_analysis')
+            };
+
+            try {
+                startBtn.disabled = true;
+                clearLogs();
+                addLog('正在提交任务...', 'info');
+
+                const response = await fetch('/api/command/audit', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(taskData)
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    currentTaskId = result.task_id;
+                    addLog(`任务已创建，ID: ${currentTaskId}`, 'success');
+                    addLog(result.message, 'info');
+
+                    // 显示状态区域
+                    statusSection.style.display = 'block';
+                    cancelBtn.disabled = false;
+
+                    // 开始轮询任务状态
+                    startPollingTaskStatus();
+
+                    // 通知WebSocket加入任务监听
+                    if (socket) {
+                        socket.emit('join_task', { task_id: currentTaskId });
+                    }
+                } else {
+                    addLog(`任务创建失败: ${result.error}`, 'error');
+                    startBtn.disabled = false;
+                }
+            } catch (error) {
+                addLog(`请求失败: ${error.message}`, 'error');
+                startBtn.disabled = false;
+            }
+        });
+
+        // 取消任务
+        cancelBtn.addEventListener('click', async function() {
+            if (!currentTaskId) return;
+
+            try {
+                const response = await fetch(`/api/command/tasks/${currentTaskId}/cancel`, {
+                    method: 'POST'
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    addLog('任务已取消', 'warning');
+                } else {
+                    addLog(`取消任务失败: ${result.error}`, 'error');
+                }
+            } catch (error) {
+                addLog(`取消任务时出错: ${error.message}`, 'error');
+            }
+        });
+
+        // 刷新状态
+        refreshBtn.addEventListener('click', function() {
+            if (currentTaskId) {
+                updateTaskStatus();
+            }
+        });
+
+        // 轮询任务状态
+        function startPollingTaskStatus() {
+            logUpdateInterval = setInterval(updateTaskStatus, 2000);
+        }
+
+        function stopPollingTaskStatus() {
+            if (logUpdateInterval) {
+                clearInterval(logUpdateInterval);
+                logUpdateInterval = null;
+            }
+        }
+
+        // 更新任务状态
+        async function updateTaskStatus() {
+            if (!currentTaskId) return;
+
+            try {
+                const response = await fetch(`/api/command/tasks/${currentTaskId}`);
+                const result = await response.json();
+
+                if (result.success) {
+                    const task = result.task;
+                    updateTaskInfo(task);
+
+                    // 如果任务完成，停止轮询
+                    if (['completed', 'failed', 'cancelled'].includes(task.status)) {
+                        stopPollingTaskStatus();
+                        startBtn.disabled = false;
+                        cancelBtn.disabled = true;
+
+                        if (task.status === 'completed') {
+                            addLog('✅ 任务执行完成！', 'success');
+                            if (task.result) {
+                                const summary = task.result.analysis_summary;
+                                addLog(`📊 扫描结果：${summary.scanned_files}个文件，${summary.vulnerabilities_found}个漏洞`, 'info');
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                addLog(`获取任务状态失败: ${error.message}`, 'error');
+            }
+        }
+
+        // 更新任务信息显示
+        function updateTaskInfo(task) {
+            document.getElementById('taskId').innerHTML = `<strong>任务ID:</strong> ${task.task_id}`;
+            document.getElementById('taskStatus').innerHTML = `<strong>状态:</strong> <span class="task-status status-${task.status}">${getStatusText(task.status)}</span>`;
+            document.getElementById('taskMessage').innerHTML = `<strong>消息:</strong> ${task.message || '无'}`;
+
+            const progress = Math.round(task.progress || 0);
+            document.getElementById('progressFill').style.width = `${progress}%`;
+            document.getElementById('progressText').textContent = `${progress}%`;
+        }
+
+        // 获取状态文本
+        function getStatusText(status) {
+            const statusMap = {
+                'pending': '等待中',
+                'running': '运行中',
+                'completed': '已完成',
+                'failed': '失败',
+                'cancelled': '已取消'
+            };
+            return statusMap[status] || status;
+        }
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeWebSocket();
+            addLog('页面已加载，准备就绪', 'info');
+        });
+    </script>
+</body>
+</html>
